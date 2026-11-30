@@ -1,0 +1,31 @@
+# 3-node ownership service + 3 brokers + gateway/UI.
+#   docker compose -f deploy/docker-compose.yml -p eventlog up --build
+#   open http://localhost:8000
+# Failure injection from the host:  docker kill eventlog-broker-1-1  (or use the UI's Chaos tab)
+name: eventlog
+
+x-node: &node
+  build: { context: .., dockerfile: deploy/Dockerfile }
+  image: eventlog:latest
+  restart: "no"
+
+services:
+  controller-1: { <<: *node, hostname: controller-1, command: ["controller", "--id", "1"], volumes: ["c1:/data"] }
+  controller-2: { <<: *node, hostname: controller-2, command: ["controller", "--id", "2"], volumes: ["c2:/data"] }
+  controller-3: { <<: *node, hostname: controller-3, command: ["controller", "--id", "3"], volumes: ["c3:/data"] }
+
+  broker-1: { <<: *node, hostname: broker-1, command: ["broker", "--id", "1"], volumes: ["b1:/data"], depends_on: [controller-1, controller-2, controller-3] }
+  broker-2: { <<: *node, hostname: broker-2, command: ["broker", "--id", "2"], volumes: ["b2:/data"], depends_on: [controller-1, controller-2, controller-3] }
+  broker-3: { <<: *node, hostname: broker-3, command: ["broker", "--id", "3"], volumes: ["b3:/data"], depends_on: [controller-1, controller-2, controller-3] }
+
+  gateway:
+    <<: *node
+    entrypoint: ["uvicorn", "gateway.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      EVENTLOG_CHAOS: docker
+      COMPOSE_PROJECT: eventlog
+    ports: ["8000:8000"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]   # lets the Chaos tab kill/start containers
+    depends_on: [broker-1, broker-2, broker-3]
+
+volumes: { c1: {}, c2: {}, c3: {}, b1: {}, b2: {}, b3: {} }

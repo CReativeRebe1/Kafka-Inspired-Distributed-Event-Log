@@ -1,0 +1,15 @@
+{
+  "controllers": [
+    {"id": 1, "host": "controller-1", "grpc_port": 7001, "raft_port": 7101},
+    {"id": 2, "host": "controller-2", "grpc_port": 7001, "raft_port": 7101},
+    {"id": 3, "host": "controller-3", "grpc_port": 7001, "raft_port": 7101}
+  ],
+  "brokers": [
+    {"id": 1, "host": "broker-1", "port": 9001},
+    {"id": 2, "host": "broker-2", "port": 9001},
+    {"id": 3, "host": "broker-3", "port": 9001}
+  ],
+  "data_dir": "/data",
+  "timing": {},
+  "storage": {"fsync": "always"}
+}

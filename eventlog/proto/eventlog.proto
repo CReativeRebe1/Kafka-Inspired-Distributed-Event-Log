@@ -1,0 +1,311 @@
+// Wire protocol for the Kafka-inspired distributed event log.
+//
+// Conventions
+//  * Errors travel in the response body as `ErrorCode error` (Kafka style), not as gRPC
+//    status codes. gRPC status is reserved for transport failures (UNAVAILABLE, DEADLINE).
+//  * Every controller response carries `leader_hint` (the gRPC address of the current Raft
+//    leader) so clients can redirect after NOT_CONTROLLER.
+//  * Every partition-scoped broker request carries `leader_epoch`, so stale requests are fenced.
+syntax = "proto3";
+
+package eventlog;
+
+enum ErrorCode {
+  NONE = 0;
+  UNKNOWN = 1;
+  NOT_CONTROLLER = 2;              // this ownership-service node is not the Raft leader
+  NOT_LEADER = 3;                  // this broker is not the leader of the partition
+  FENCED_EPOCH = 4;                // request epoch is older than the replica's epoch
+  UNKNOWN_LEADER_EPOCH = 5;        // request epoch is newer than what the replica knows
+  UNKNOWN_TOPIC_OR_PARTITION = 6;
+  OFFSET_OUT_OF_RANGE = 7;
+  REQUEST_TIMED_OUT = 8;           // acks=all not satisfied in time (record MAY still commit)
+  LEASE_EXPIRED = 9;               // leader lost its controller lease and self-fenced
+  NOT_ENOUGH_REPLICAS = 10;
+  TOPIC_ALREADY_EXISTS = 11;
+  INVALID_REQUEST = 12;
+  UNKNOWN_MEMBER = 13;
+  ILLEGAL_GENERATION = 14;
+  REBALANCE_IN_PROGRESS = 15;
+  NOT_PARTITION_OWNER = 16;        // offset commit for a partition the member does not own
+  CORRUPT_RECORD = 17;
+  LEADER_NOT_AVAILABLE = 18;       // partition is mid-election / offline
+}
+
+message TopicPartition {
+  string topic = 1;
+  int32 partition = 2;
+}
+
+message BrokerInfo {
+  int32 id = 1;
+  string host = 2;
+  int32 port = 3;
+  bool alive = 4;
+}
+
+message PartitionState {
+  string topic = 1;
+  int32 partition = 2;
+  int32 leader = 3;                // -1 while ELECTING / OFFLINE
+  int32 leader_epoch = 4;
+  repeated int32 replicas = 5;
+  string status = 6;               // ONLINE | ELECTING | OFFLINE
+}
+
+message TopicMetadata {
+  string name = 1;
+  repeated PartitionState partitions = 2;
+}
+
+// ---------------------------------------------------------------- ownership service (controller)
+
+message RegisterBrokerRequest { BrokerInfo broker = 1; }
+message RegisterBrokerResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+  int64 metadata_version = 3;
+  int64 lease_ms = 4;
+}
+
+message BrokerHeartbeatRequest {
+  int32 broker_id = 1;
+  int64 metadata_version = 2;
+}
+message BrokerHeartbeatResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+  int64 metadata_version = 3;
+  int64 lease_ms = 4;
+}
+
+message GetMetadataRequest { repeated string topics = 1; }   // empty = all topics
+message GetMetadataResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+  int64 metadata_version = 3;
+  repeated BrokerInfo brokers = 4;
+  repeated TopicMetadata topics = 5;
+}
+
+message CreateTopicRequest {
+  string name = 1;
+  int32 partitions = 2;
+  int32 replication_factor = 3;
+}
+message CreateTopicResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+  string message = 3;
+}
+
+message ControllerStatusRequest {}
+message ControllerStatusResponse {
+  int32 node_id = 1;
+  bool is_leader = 2;
+  string leader = 3;               // gRPC address of the Raft leader ("" if unknown)
+  int64 term = 4;
+  int64 commit_index = 5;
+  int64 metadata_version = 6;
+  string raft_state = 7;           // leader | follower | candidate
+}
+
+message JoinGroupRequest {
+  string group_id = 1;
+  string member_id = 2;            // "" on first join
+  string client_id = 3;
+  repeated string topics = 4;
+  int32 session_timeout_ms = 5;
+}
+message JoinGroupResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+  string member_id = 3;
+  int32 generation = 4;
+  repeated TopicPartition assignment = 5;
+}
+
+message GroupHeartbeatRequest {
+  string group_id = 1;
+  string member_id = 2;
+  int32 generation = 3;
+}
+message GroupHeartbeatResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+}
+
+message LeaveGroupRequest {
+  string group_id = 1;
+  string member_id = 2;
+}
+message LeaveGroupResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+}
+
+message OffsetEntry {
+  TopicPartition tp = 1;
+  int64 offset = 2;                // next offset to consume; -1 = no committed offset
+}
+
+message CommitOffsetsRequest {
+  string group_id = 1;
+  string member_id = 2;
+  int32 generation = 3;
+  repeated OffsetEntry offsets = 4;
+}
+message CommitOffsetsResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+}
+
+message FetchOffsetsRequest {
+  string group_id = 1;
+  repeated TopicPartition partitions = 2;
+}
+message FetchOffsetsResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+  repeated OffsetEntry offsets = 3;
+}
+
+message DescribeGroupsRequest { repeated string group_ids = 1; }   // empty = all groups
+message GroupMember {
+  string member_id = 1;
+  string client_id = 2;
+  repeated TopicPartition assignment = 3;
+}
+message GroupDescription {
+  string group_id = 1;
+  string state = 2;
+  int32 generation = 3;
+  repeated GroupMember members = 4;
+  repeated OffsetEntry offsets = 5;
+  string assignor = 6;
+}
+message DescribeGroupsResponse {
+  ErrorCode error = 1;
+  string leader_hint = 2;
+  repeated GroupDescription groups = 3;
+}
+
+service ControllerService {
+  rpc RegisterBroker(RegisterBrokerRequest) returns (RegisterBrokerResponse);
+  rpc BrokerHeartbeat(BrokerHeartbeatRequest) returns (BrokerHeartbeatResponse);
+  rpc GetMetadata(GetMetadataRequest) returns (GetMetadataResponse);
+  rpc CreateTopic(CreateTopicRequest) returns (CreateTopicResponse);
+  rpc ControllerStatus(ControllerStatusRequest) returns (ControllerStatusResponse);
+  rpc JoinGroup(JoinGroupRequest) returns (JoinGroupResponse);
+  rpc GroupHeartbeat(GroupHeartbeatRequest) returns (GroupHeartbeatResponse);
+  rpc LeaveGroup(LeaveGroupRequest) returns (LeaveGroupResponse);
+  rpc CommitOffsets(CommitOffsetsRequest) returns (CommitOffsetsResponse);
+  rpc FetchOffsets(FetchOffsetsRequest) returns (FetchOffsetsResponse);
+  rpc DescribeGroups(DescribeGroupsRequest) returns (DescribeGroupsResponse);
+}
+
+// ---------------------------------------------------------------- broker
+
+message Record {
+  bytes key = 1;
+  bool has_key = 2;
+  bytes value = 3;
+  int64 timestamp_ms = 4;
+}
+
+message ProduceRequest {
+  string topic = 1;
+  int32 partition = 2;
+  int32 leader_epoch = 3;          // -1 = skip epoch check
+  repeated Record records = 4;
+  int32 timeout_ms = 5;            // how long to wait for the commit (acks=all)
+}
+message ProduceResponse {
+  ErrorCode error = 1;
+  int64 base_offset = 2;
+  int64 high_watermark = 3;
+  int32 leader_epoch = 4;
+  string message = 5;
+}
+
+message FetchRequest {
+  string topic = 1;
+  int32 partition = 2;
+  int64 offset = 3;
+  int32 max_bytes = 4;
+  int32 replica_id = 5;            // -1 = consumer, >=0 = follower broker id
+  int32 leader_epoch = 6;          // -1 = skip epoch check (consumers)
+  int32 max_wait_ms = 7;           // long-poll when no data is available
+}
+message FetchResponse {
+  ErrorCode error = 1;
+  int64 high_watermark = 2;
+  int64 log_end_offset = 3;
+  bytes records = 4;               // raw concatenated record batches (on-disk format)
+  int32 leader_epoch = 5;
+}
+
+message FenceReplicaRequest {
+  string topic = 1;
+  int32 partition = 2;
+  int32 new_epoch = 3;
+}
+message FenceReplicaResponse {
+  ErrorCode error = 1;
+  int32 last_epoch = 2;            // epoch of the last batch in the local log
+  int64 log_end_offset = 3;
+  int64 high_watermark = 4;
+}
+
+message UpdateLeadershipRequest {
+  repeated PartitionState partitions = 1;
+  int64 metadata_version = 2;
+}
+message UpdateLeadershipResponse { ErrorCode error = 1; }
+
+// KIP-101 style truncation: a follower asks the leader where `leader_epoch` ends on the leader's
+// log. The leader answers with the largest epoch <= leader_epoch it knows and that epoch's end
+// offset (start offset of the next epoch, or its LEO for the latest epoch).
+message OffsetForLeaderEpochRequest {
+  string topic = 1;
+  int32 partition = 2;
+  int32 leader_epoch = 3;          // the follower's latest epoch
+  int32 current_leader_epoch = 4;  // fencing: must equal the leader's epoch
+  int32 replica_id = 5;
+}
+message OffsetForLeaderEpochResponse {
+  ErrorCode error = 1;
+  int32 leader_epoch = 2;          // largest epoch <= requested known to the leader (-1: none)
+  int64 end_offset = 3;
+}
+
+message DescribePartitionsRequest {}
+message FollowerProgress {
+  int32 broker_id = 1;
+  int64 log_end_offset = 2;
+}
+message ReplicaStatus {
+  string topic = 1;
+  int32 partition = 2;
+  string role = 3;                 // leader | follower | offline
+  int32 leader_epoch = 4;
+  int32 leader = 5;
+  int64 log_end_offset = 6;
+  int64 high_watermark = 7;
+  int32 last_epoch = 8;
+  repeated FollowerProgress followers = 9;
+}
+message DescribePartitionsResponse {
+  int32 broker_id = 1;
+  bool lease_valid = 2;
+  repeated ReplicaStatus partitions = 3;
+}
+
+service BrokerService {
+  rpc Produce(ProduceRequest) returns (ProduceResponse);
+  rpc Fetch(FetchRequest) returns (FetchResponse);
+  rpc FenceReplica(FenceReplicaRequest) returns (FenceReplicaResponse);
+  rpc UpdateLeadership(UpdateLeadershipRequest) returns (UpdateLeadershipResponse);
+  rpc DescribePartitions(DescribePartitionsRequest) returns (DescribePartitionsResponse);
+  rpc OffsetForLeaderEpoch(OffsetForLeaderEpochRequest) returns (OffsetForLeaderEpochResponse);
+}

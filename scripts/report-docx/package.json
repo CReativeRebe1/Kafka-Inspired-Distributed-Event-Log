@@ -1,0 +1,7 @@
+{
+  "name": "report-docx",
+  "private": true,
+  "description": "Builds docs/report/REPORT.docx from docs/report/REPORT.md",
+  "scripts": { "build": "node build.js" },
+  "dependencies": { "docx": "^9.0.0" }
+}

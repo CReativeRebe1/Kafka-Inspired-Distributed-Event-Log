@@ -1,0 +1,16 @@
+{
+  "_comment": "Two-laptop deployment. Replace 192.168.1.10 / .11 with each laptop's LAN IP; copy this exact file to BOTH laptops. Laptop A runs controller-1,controller-2,broker-1,broker-2; laptop B runs controller-3,broker-3. Open TCP 7001-7003, 7101-7103, 9001-9003 in the firewall.",
+  "controllers": [
+    {"id": 1, "host": "192.168.1.10", "grpc_port": 7001, "raft_port": 7101},
+    {"id": 2, "host": "192.168.1.10", "grpc_port": 7002, "raft_port": 7102},
+    {"id": 3, "host": "192.168.1.11", "grpc_port": 7003, "raft_port": 7103}
+  ],
+  "brokers": [
+    {"id": 1, "host": "192.168.1.10", "port": 9001},
+    {"id": 2, "host": "192.168.1.10", "port": 9002},
+    {"id": 3, "host": "192.168.1.11", "port": 9003}
+  ],
+  "data_dir": "data",
+  "timing": {},
+  "storage": {"fsync": "always"}
+}

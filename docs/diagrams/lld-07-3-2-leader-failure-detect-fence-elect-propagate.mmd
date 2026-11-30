@@ -1,0 +1,33 @@
+sequenceDiagram
+    autonumber
+    participant B1 as broker-1 (leader, epoch E)
+    participant C as Controller (Raft leader)
+    participant R as Raft followers
+    participant B2 as broker-2
+    participant B3 as broker-3
+    participant P as Producer
+    B1->>C: heartbeats every 500 ms (lease renewed to +2 s)
+    Note over B1: 💥 process killed
+    P->>B1: Produce → connection refused
+    P->>C: GetMetadata (leader still B1, retry with backoff)
+    Note over C: 3 s without heartbeat → broker-1 DEAD
+    C->>R: Raft: ReserveEpoch(tp, expected=E) → E+1, status ELECTING
+    R-->>C: committed
+    par fence live replicas
+        C->>B2: FenceReplica(tp, E+1)
+        B2->>B2: fenced_epoch=E+1, stop fetching
+        B2-->>C: (last_epoch, LEO)=(E, 1500)
+    and
+        C->>B3: FenceReplica(tp, E+1)
+        B3-->>C: (E, 1498)
+    end
+    C->>C: majority (2 of 3) replied → choose max (last_epoch, LEO) = broker-2
+    C->>R: Raft: SetLeader(tp, 2, E+1)
+    R-->>C: committed (metadata_version++)
+    C->>B2: UpdateLeadership(tp: leader 2, epoch E+1)
+    C->>B3: UpdateLeadership(tp: leader 2, epoch E+1)
+    B2->>B2: become_leader: append epoch marker at 1500
+    B3->>B3: become_follower: reconcile epochs with B2, fetch
+    P->>C: GetMetadata → leader 2, epoch E+1
+    P->>B2: Produce(epoch=E+1) (retry of same batch)
+    B2-->>P: ack once B3 has the marker + batch

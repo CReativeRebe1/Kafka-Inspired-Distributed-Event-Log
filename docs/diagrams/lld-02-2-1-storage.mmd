@@ -1,0 +1,59 @@
+classDiagram
+    class Record {
+        +bytes value
+        +bytes|None key
+        +int timestamp_ms
+    }
+    class RecordBatch {
+        +int base_offset
+        +int leader_epoch
+        +list~Record~ records
+        +bool is_control
+        +last_offset() int
+        +next_offset() int
+        +encode() bytes
+        +control(base, epoch)$ RecordBatch
+    }
+    class OffsetIndex {
+        -list offsets
+        -list positions
+        +append(offset, position)
+        +lookup(offset) int
+        +truncate_entries(keep)
+    }
+    class LogSegment {
+        +int base_offset
+        +int size
+        +int next_offset
+        +int last_epoch
+        +recover() int
+        +append(raw, base, next, epoch, fsync)
+        +read(offset, max_bytes, upper) bytes
+        +truncate_to(offset)
+    }
+    class PartitionLog {
+        +list~LogSegment~ segments
+        +log_end_offset() int
+        +last_epoch() int
+        +append_as_leader(records, epoch, is_control) (int,int)
+        +append_replicated(raw) int
+        +read(offset, max_bytes, upper_offset) bytes
+        +truncate_to(offset)
+    }
+    class Checkpoint {
+        +read(default) dict
+        +write(data)
+    }
+    class LeaderEpochCache {
+        +list entries  (epoch, start_offset)
+        +latest_epoch() int
+        +end_offset_for(epoch, leo) (int,int)
+        +assign(epoch, start)
+        +truncate_from(offset)
+        +rebuild(headers)
+    }
+    RecordBatch "1" *-- "many" Record
+    PartitionLog "1" *-- "1" LeaderEpochCache
+    LogSegment "1" *-- "1" OffsetIndex
+    PartitionLog "1" *-- "1..*" LogSegment
+    PartitionLog ..> RecordBatch : encodes/decodes

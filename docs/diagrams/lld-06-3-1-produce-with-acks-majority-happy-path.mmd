@@ -1,0 +1,21 @@
+sequenceDiagram
+    autonumber
+    participant App as Application
+    participant P as Producer
+    participant L as Leader (broker-1)
+    participant F2 as Follower broker-2
+    participant F3 as Follower broker-3
+    App->>P: send(topic, value, key)
+    P->>P: partition = murmur2(key) mod 4<br/>enqueue in PartitionSender
+    Note over F2,L: followers are already long-polling<br/>Fetch(offset=LEO, epoch=E)
+    P->>L: Produce(tp, epoch=E, records)
+    L->>L: checks: fenced? lease valid? epoch == E?
+    L->>L: append batch → offsets [b..b+n-1] (fsync)<br/>notify long-polls
+    L-->>F2: FetchResponse(records, HW)
+    L-->>F3: FetchResponse(records, HW)
+    F2->>F2: append_replicated (fsync)
+    F2->>L: Fetch(offset = new LEO)
+    L->>L: follower_leo[2] = new LEO<br/>HW = 2nd highest LEO → advances past b+n-1
+    L-->>P: ProduceResponse(base_offset=b)
+    P-->>App: RecordMetadata(partition, offset)
+    F3->>L: Fetch(offset = new LEO) (HW unchanged, already committed)

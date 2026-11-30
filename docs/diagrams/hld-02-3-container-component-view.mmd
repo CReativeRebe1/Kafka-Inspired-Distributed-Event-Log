@@ -1,0 +1,30 @@
+flowchart LR
+    subgraph Clients["Clients (eventlog.client)"]
+        direction TB
+        P["Producer<br/>murmur2 partitioner<br/>1 batch in flight / partition<br/>retry + metadata refresh"]
+        C["Consumer<br/>group membership<br/>positions · commit"]
+        A["AdminClient<br/>CLI · Gateway"]
+    end
+
+    subgraph Brokers["Brokers (data plane)"]
+        direction TB
+        B1["broker-1<br/>p0 Leader · p3 Leader<br/>p1, p2 follower"]
+        B2["broker-2<br/>p1 Leader<br/>p0, p2, p3 follower"]
+        B3["broker-3<br/>p2 Leader<br/>p0, p1, p3 follower"]
+        B2 -. "Fetch(replica, epoch)<br/>follower pull" .-> B1
+        B3 -. "follower pull" .-> B1
+    end
+
+    subgraph OS["Ownership service (control plane)"]
+        direction TB
+        R2["controller-2 ★ Raft leader<br/>FailureDetector · LeaderElector<br/>GroupCoordinator"]
+        R1["controller-1<br/>(follower)"]
+        R3["controller-3<br/>(follower)"]
+        R2 <== "Raft log replication" ==> R1
+        R2 <== "Raft" ==> R3
+    end
+
+    Clients -- "Produce(epoch) · Fetch(offset < HW)<br/>to partition leaders" --> Brokers
+    Clients -- "GetMetadata · CreateTopic<br/>JoinGroup · Heartbeat · CommitOffsets" --> OS
+    Brokers -- "RegisterBroker · Heartbeat<br/>(lease renewal, every 500 ms)" --> OS
+    OS -- "FenceReplica(E+1)<br/>UpdateLeadership" --> Brokers

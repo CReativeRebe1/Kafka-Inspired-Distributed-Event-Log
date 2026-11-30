@@ -1,0 +1,6 @@
+stateDiagram-v2
+    [*] --> Empty
+    Empty --> PreparingRebalance : JoinGroup
+    PreparingRebalance --> Stable : all members joined & delay elapsed, or rebalance timeout → CompleteRebalance(gen+1)
+    PreparingRebalance --> Empty : no members left (gen+1 with empty assignment)
+    Stable --> PreparingRebalance : join / leave / member session expired

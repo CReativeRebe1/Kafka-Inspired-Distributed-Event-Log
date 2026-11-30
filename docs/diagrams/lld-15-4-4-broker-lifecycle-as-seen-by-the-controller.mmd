@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Registered : RegisterBroker (Raft)
+    Registered --> Alive : heartbeat
+    Alive --> Alive : heartbeat (lease +2 s)
+    Alive --> Dead : no heartbeat for 3 s → elections for its partitions
+    Dead --> Alive : heartbeat or re-register
+    Alive --> Alive : re-register (restart) → ReserveEpoch for partitions it led

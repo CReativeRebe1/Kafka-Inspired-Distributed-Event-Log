@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> ONLINE : CreateTopic (leader = first replica, epoch 0)
+    ONLINE --> ELECTING : ReserveEpoch (leader dead / restarted)
+    ELECTING --> ONLINE : SetLeader (majority fenced)
+    ELECTING --> OFFLINE : MarkOffline (< majority reachable)
+    OFFLINE --> ELECTING : reconcile loop retries (new epoch)
+    ELECTING --> ELECTING : controller failover → retry with new epoch

@@ -1,0 +1,19 @@
+flowchart TB
+    cli["eventlog.cli<br/>(typer commands)"]
+    gw["gateway<br/>(FastAPI, chaos, hub)"]
+    sc["eventlog.scenarios<br/>(demos + verifier)"]
+    dc["eventlog.devcluster<br/>(ChaosController, LocalProcessChaos)"]
+    client["eventlog.client<br/>Producer · Consumer · AdminClient<br/>MetadataCache · ControllerClient · Partitioner"]
+    broker["eventlog.broker<br/>BrokerServer · ReplicaManager · Partition<br/>roles · ReplicaFetcher · ControllerSession"]
+    ctrl["eventlog.controller<br/>Controller · ConsensusLog · state/commands<br/>FailureDetector · LeaderElector · GroupCoordinator<br/>strategies"]
+    storage["eventlog.storage<br/>PartitionLog · LogSegment · OffsetIndex<br/>RecordBatch codec · Checkpoint"]
+    common["eventlog.common<br/>config · errors · types · rpc · util"]
+    proto["eventlog.proto<br/>(generated gRPC stubs)"]
+
+    cli --> client & broker & ctrl & sc & dc
+    gw --> client & sc & dc
+    sc --> client & dc
+    client --> storage & common & proto
+    broker --> storage & common & proto
+    ctrl --> common & proto
+    storage --> common

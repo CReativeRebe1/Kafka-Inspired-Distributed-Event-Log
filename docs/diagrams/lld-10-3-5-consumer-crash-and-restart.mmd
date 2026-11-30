@@ -1,0 +1,14 @@
+sequenceDiagram
+    autonumber
+    participant A as Consumer A
+    participant G as Coordinator
+    participant B as Consumer B
+    A->>A: poll → process 1000 records
+    A->>G: CommitOffsets({p0: 501, ...})
+    A->>A: poll → process 500 more (not committed)
+    Note over A: 💥 crash: no LeaveGroup, heartbeats stop
+    B->>G: JoinGroup → PreparingRebalance (waits for A)
+    Note over G: A's session (3 s in the demo) expires → removed
+    G-->>B: gen N+1, all partitions
+    B->>G: FetchOffsets → {p0: 501, ...}
+    B->>B: positions = committed → re-reads the 500 uncommitted (at-least-once)

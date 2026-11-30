@@ -1,0 +1,14 @@
+sequenceDiagram
+    autonumber
+    participant C2 as controller-2 (Raft leader)
+    participant C1 as controller-1
+    participant C3 as controller-3
+    participant B as Brokers
+    Note over C2: 💥 killed
+    B->>C2: heartbeat fails → rotate to next controller
+    B->>C1: heartbeat → NOT_CONTROLLER (hint "")
+    Note over C1,C3: Raft election timeout 0.4–1.0 s → controller-1 wins term T+1
+    C1->>C1: leadership listener → barrier (commit Noop)<br/>state is now fully applied
+    C1->>C1: FailureDetector.reset (all brokers alive, fresh 3 s grace)<br/>GroupCoordinator.load_from_state (members get grace)
+    C1->>B: UpdateLeadership(all partitions) (push)
+    B->>C1: heartbeat OK (lease renewed, before 2 s lease ran out)

@@ -1,0 +1,78 @@
+classDiagram
+    class BrokerServer {
+        +ReplicaManager replicas
+        +ControllerSession session
+        +start() / stop()
+    }
+    class ControllerSession {
+        +float lease_until
+        +lease_valid() bool
+        +run()  register → heartbeat loop
+        +sync_metadata()
+    }
+    class ReplicaManager {
+        +dict partitions
+        +get(tp) Partition
+        +get_or_load(tp) Partition
+        +apply_partition_state(topic, p, leader, epoch, replicas, status)
+    }
+    class Partition {
+        +TopicPartition tp
+        +PartitionLog log
+        +int hw
+        +int leader_epoch
+        +int fenced_epoch
+        +ReplicaRole role
+        +become_leader(epoch, replicas)
+        +become_follower(epoch, leader, replicas)
+        +fence(new_epoch)
+        +produce(records, epoch, timeout)
+        +fetch(offset, max, replica_id, epoch, wait)
+        +set_hw(hw) / checkpoint()
+    }
+    class ReplicaRole {
+        <<abstract>>
+        +enter() / exit()
+        +produce()
+        +fetch()
+    }
+    class OfflineRole
+    class LeaderRole {
+        +dict follower_leo
+        +int epoch_start_offset
+        +list waiters
+        -_check(req_epoch)
+        -_advance_hw()
+    }
+    class FollowerRole {
+        -Task fetcher_task
+    }
+    class ReplicaFetcher {
+        +reconcile()  truncate divergent tail first
+        +replicate()  Fetch → append → hw=min(leaderHW, LEO)
+    }
+    class TruncationStrategy {
+        <<interface>>
+        +truncation_offset(partition, ask_leader) int
+    }
+    class LeaderEpochTruncation
+    class HighWatermarkTruncation
+    class BrokerServicer {
+        +Produce() Fetch() FenceReplica()
+        +UpdateLeadership() DescribePartitions()
+    }
+    BrokerServer *-- ReplicaManager
+    BrokerServer *-- ControllerSession
+    BrokerServer *-- BrokerServicer
+    ReplicaManager "1" *-- "*" Partition
+    Partition *-- PartitionLog
+    Partition o-- ReplicaRole
+    ReplicaRole <|-- OfflineRole
+    ReplicaRole <|-- LeaderRole
+    ReplicaRole <|-- FollowerRole
+    FollowerRole ..> ReplicaFetcher : runs
+    TruncationStrategy <|.. LeaderEpochTruncation
+    TruncationStrategy <|.. HighWatermarkTruncation
+    Partition o-- TruncationStrategy
+    ReplicaFetcher ..> TruncationStrategy : reconcile()
+    BrokerServicer ..> ReplicaManager : adapter

@@ -1,0 +1,44 @@
+classDiagram
+    class Producer {
+        +ProducerConfig config
+        +send(topic, value, key) RecordMetadata
+        +send_nowait(...) Future
+        +flush() / close()
+        -_send_batch(tp, batch)
+    }
+    class PartitionSender {
+        +deque queue
+        +bool busy
+        -_run()  one batch in flight
+    }
+    class Partitioner { <<interface>> +partition(topic, key, n) int }
+    class HashPartitioner
+    class RoundRobinPartitioner
+    class Consumer {
+        +list assignment
+        +dict positions
+        +poll(timeout) list~ConsumerRecord~
+        +commit(offsets)
+        +assign(tps) / seek()
+        +close(leave)
+    }
+    class ConsumerCoordinator {
+        +str member_id
+        +int generation
+        +bool needs_rejoin
+        +ensure_active()
+        -_heartbeat_loop()
+        +commit() fetch_committed()
+    }
+    class MetadataCache { +refresh() +leader(tp) +num_partitions(topic) }
+    class ControllerClient { +call(method, request) follows NOT_CONTROLLER hints }
+    class AdminClient
+    Producer *-- "*" PartitionSender
+    Producer o-- Partitioner
+    Partitioner <|.. HashPartitioner
+    Partitioner <|.. RoundRobinPartitioner
+    Producer *-- MetadataCache
+    Consumer *-- ConsumerCoordinator
+    Consumer *-- MetadataCache
+    MetadataCache --> ControllerClient
+    AdminClient *-- MetadataCache

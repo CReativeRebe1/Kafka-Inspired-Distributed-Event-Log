@@ -1,0 +1,79 @@
+classDiagram
+    class ConsensusLog {
+        <<interface>>
+        +state ClusterState
+        +submit(Command) Any
+        +is_leader() bool
+        +leader_address() str
+        +barrier()
+        +add_leadership_listener(cb)
+    }
+    class PySyncObjConsensusLog
+    class InMemoryConsensusLog
+    ConsensusLog <|.. PySyncObjConsensusLog
+    ConsensusLog <|.. InMemoryConsensusLog
+
+    class ClusterState {
+        +dict brokers
+        +dict topics
+        +dict partitions
+        +dict groups
+        +dict offsets
+        +int metadata_version
+    }
+    class Command {
+        <<abstract>>
+        +apply(state) Any
+        +to_payload() str
+        +from_payload(str)$ Command
+    }
+    Command <|-- RegisterBroker
+    Command <|-- CreateTopic
+    Command <|-- ReserveEpoch
+    Command <|-- SetLeader
+    Command <|-- MarkOffline
+    Command <|-- CompleteRebalance
+    Command <|-- CommitOffsets
+    Command <|-- Noop
+
+    class Controller {
+        +bool active
+        +register_broker()
+        +broker_heartbeat()
+        +create_topic()
+        -_activate() barrier, reset, loops
+        -_failure_loop()
+    }
+    class FailureDetector {
+        +reset(ids)
+        +heartbeat(id) bool
+        +expire() list
+    }
+    class LeaderElector {
+        +begin(tp, reason) epoch
+        -_finish(tp, epoch)
+        -_fence(broker, tp, epoch)
+        +push(partitions)
+    }
+    class GroupCoordinator {
+        +join() heartbeat() leave()
+        +commit() fetch_offsets()
+        +expire_members()
+        +load_from_state()
+    }
+    class AssignmentStrategy {
+        <<interface>>
+        +assign(subscriptions, partitions) Assignment
+    }
+    AssignmentStrategy <|.. RangeAssignor
+    AssignmentStrategy <|.. RoundRobinAssignor
+    class ReplicaPlacer { +place(brokers, n, rf) }
+
+    Controller *-- FailureDetector
+    Controller *-- LeaderElector
+    Controller *-- GroupCoordinator
+    Controller o-- ConsensusLog
+    ConsensusLog *-- ClusterState
+    ConsensusLog ..> Command : applies
+    GroupCoordinator o-- AssignmentStrategy
+    Controller *-- ReplicaPlacer

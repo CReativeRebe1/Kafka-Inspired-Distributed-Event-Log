@@ -1,0 +1,18 @@
+stateDiagram-v2
+    [*] --> Offline : open / recover log
+    Offline --> Leader : UpdateLeadership(leader = me, epoch ≥ fenced)
+    Offline --> Follower : UpdateLeadership(leader = other)
+    Leader --> Offline : FenceReplica(E+1) / status ELECTING
+    Follower --> Offline : FenceReplica(E+1)
+    Leader --> Follower : new epoch, other leader
+    Follower --> Leader : new epoch, leader = me
+    Follower --> Follower : new epoch, different leader (epoch reconcile, refetch)
+    note right of Leader
+      enter: append epoch marker
+      serves Produce / Fetch only with a valid lease
+      exit: fail pending acks with NOT_LEADER
+    end note
+    note right of Follower
+      enter: start fetcher → reconcile (OffsetForLeaderEpoch, cut divergent tail) → fetch
+      exit: cancel fetcher
+    end note

@@ -1,0 +1,21 @@
+sequenceDiagram
+    autonumber
+    participant C1 as Consumer C1 (gen 1, owns p0-p3)
+    participant G as GroupCoordinator (controller)
+    participant R as Raft
+    participant C2 as Consumer C2 (new)
+    C2->>G: JoinGroup(group, member_id="")
+    G->>G: add member, state → PreparingRebalance<br/>(wait ≥ 1 s delay)
+    C1->>G: GroupHeartbeat(gen 1)
+    G-->>C1: REBALANCE_IN_PROGRESS
+    C1->>G: CommitOffsets(gen 1) (still allowed)
+    G->>R: CommitOffsets → validated in state machine
+    C1->>G: JoinGroup(member C1)
+    G->>G: all known members joined (and delay elapsed)<br/>RangeAssignor → C1:[p0,p1], C2:[p2,p3]
+    G->>R: CompleteRebalance(gen 2, members, assignment)
+    R-->>G: committed
+    G-->>C1: JoinGroupResponse(gen 2, [p0,p1])
+    G-->>C2: JoinGroupResponse(gen 2, [p2,p3])
+    C2->>G: FetchOffsets([p2,p3]) → resume from C1's commits
+    C1->>G: CommitOffsets(gen 1, p2) later (zombie)
+    G->>R: CommitOffsets → ILLEGAL_GENERATION (rejected)

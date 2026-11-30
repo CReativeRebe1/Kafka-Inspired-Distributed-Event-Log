@@ -1,0 +1,16 @@
+flowchart LR
+    subgraph Users
+        dev["Student / operator<br/>(terminal)"]
+        viewer["Evaluator<br/>(browser)"]
+    end
+    app["Producer & consumer<br/>applications<br/>(Python client library)"]
+    subgraph System["Event Log Cluster"]
+        cluster[("3 brokers<br/>+ 3-node ownership service")]
+    end
+    gw["Gateway<br/>(FastAPI + React console)"]
+
+    dev -- "eventlog CLI<br/>(topic, produce, consume,<br/>demo, chaos)" --> cluster
+    app -- "gRPC: Produce / Fetch,<br/>JoinGroup / CommitOffsets" --> cluster
+    viewer -- "HTTP + WebSocket" --> gw
+    gw -- "same client library<br/>(gRPC)" --> cluster
+    gw -. "kill / start nodes<br/>(processes or containers)" .-> cluster

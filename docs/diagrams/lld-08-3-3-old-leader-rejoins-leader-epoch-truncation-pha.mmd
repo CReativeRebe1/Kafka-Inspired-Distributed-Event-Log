@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    participant B1 as broker-1 (restarted, last epoch E)
+    participant C as Controller
+    participant B2 as broker-2 (leader E+1)
+    B1->>B1: open logs: recover segments (CRC), load hw-checkpoint,<br/>leader-epoch-checkpoint [(…, E@1400)]
+    B1->>C: RegisterBroker(1)
+    C->>C: Raft: RegisterBroker (incarnation++)<br/>if it led anything still: ReserveEpoch first
+    C-->>B1: ok + lease
+    B1->>C: GetMetadata
+    C-->>B1: tp: leader 2, epoch E+1, ONLINE
+    B1->>B1: become_follower → start fetcher (no truncation yet)
+    B1->>B2: OffsetForLeaderEpoch(epoch=E, current=E+1)
+    B2->>B2: cache [(…, E@1400), (E+1@1510)]<br/>epoch E ends where E+1 starts
+    B2-->>B1: (epoch E, end 1510)
+    B1->>B1: LEO 1520 → truncate_to(min(1510, 1520)) = 1510<br/>(drops only its 10 uncommitted records)
+    loop catch-up
+        B1->>B2: Fetch(offset=1510, epoch=E+1)
+        B2-->>B1: batches 1510.. (B2's marker + new data)
+        B1->>B1: append_replicated (cache gains E+1@1510)
+    end
+    Note over B1,B2: committed records 1400-1509 were never removed,<br/>even though B1's checkpointed HW (say 1490) was stale

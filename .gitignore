@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+.pytest_cache/
+web/node_modules/
+web/dist/
+*.log
+bench/results/
+data-test/
+.tools/
+*.egg-info/
+data-hwrule/
+scripts/report-docx/node_modules/
+~$*
+*.tsbuildinfo

@@ -1,0 +1,47 @@
+{
+  "controllers": [
+    {
+      "id": 1,
+      "host": "127.0.0.1",
+      "grpc_port": 17001,
+      "raft_port": 17101
+    },
+    {
+      "id": 2,
+      "host": "127.0.0.1",
+      "grpc_port": 17002,
+      "raft_port": 17102
+    },
+    {
+      "id": 3,
+      "host": "127.0.0.1",
+      "grpc_port": 17003,
+      "raft_port": 17103
+    }
+  ],
+  "brokers": [
+    {
+      "id": 1,
+      "host": "127.0.0.1",
+      "port": 19001
+    },
+    {
+      "id": 2,
+      "host": "127.0.0.1",
+      "port": 19002
+    },
+    {
+      "id": 3,
+      "host": "127.0.0.1",
+      "port": 19003
+    }
+  ],
+  "data_dir": "data-hwrule",
+  "timing": {},
+  "storage": {
+    "fsync": "always"
+  },
+  "replication": {
+    "truncation": "high-watermark"
+  }
+}

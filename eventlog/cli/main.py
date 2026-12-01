@@ -337,7 +337,7 @@ def demo_leader_failure(records: int = 6000, rate: float = 1500, partition: int 
 
 
 @demo.command("double-failure")
-def demo_double_failure(records: int = 6000, rate: float = 1500, config: str | None = ConfigOpt):
+def demo_double_failure(records: int = 1_000_000, rate: float = 1500, config: str | None = ConfigOpt):
     """Phase 2: restart a follower, then kill the leader right after it rejoins (KIP-101 case)."""
     from eventlog import scenarios
     from eventlog.devcluster import LocalProcessChaos

@@ -500,7 +500,7 @@ SCENARIOS = {
     "leader-failure": lambda h: scenarios.leader_failure(h.bootstrap, h.brokers, h.chaos, records=4000, rate=1000),
     "consumer-restart": lambda h: scenarios.consumer_restart(h.bootstrap, records=2000),
     "rebalance": lambda h: scenarios.rebalance(h.bootstrap, phase_seconds=2.5),
-    "double-failure": lambda h: scenarios.double_failure(h.bootstrap, h.brokers, h.chaos, records=4000, rate=1000),
+    "double-failure": lambda h: scenarios.double_failure(h.bootstrap, h.brokers, h.chaos, records=1_000_000, rate=1000),
 }
 
 

@@ -84,5 +84,5 @@ def test_controller_failover_keeps_cluster_writable(cluster):
 
 def test_double_failure_follower_restart_then_leader_kill(cluster):
     rep = asyncio.run(scenarios.double_failure(cluster.cluster.controller_targets, brokers(cluster),
-                                               cluster, records=3000, rate=1000))
+                                               cluster, records=1_000_000, rate=1000))
     assert rep.passed, "\n".join(rep.steps)

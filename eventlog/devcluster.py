@@ -42,6 +42,25 @@ def _pid_alive(pid: int) -> bool:
             return bool(ok) and code.value == STILL_ACTIVE
         finally:
             k32.CloseHandle(h)
+    # POSIX. A killed process stays a *zombie* until its parent reaps it, and os.kill(pid, 0)
+    # still succeeds on a zombie. When this process started the node (tests, gateway), reap it
+    # here; otherwise (the node was started by another CLI invocation) check /proc for state Z.
+    try:
+        reaped, _status = os.waitpid(pid, getattr(os, "WNOHANG", 1))   # POSIX-only constant
+        if reaped == pid:
+            return False                       # it was our child and has exited: now reaped
+    except ChildProcessError:
+        pass                                   # not our child: init/the other parent reaps it
+    except OSError:
+        return False
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                return False                   # zombie: dead, merely not reaped yet
+    except (FileNotFoundError, IndexError):
+        pass                                   # no /proc (macOS): fall through
+    except OSError:
+        return False
     try:
         os.kill(pid, 0)
         return True

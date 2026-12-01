@@ -47,6 +47,7 @@
 | D35 | Producer `flush()` waits on per-partition idle events, not polling | 🔁 |
 | D36 | **Phase 2:** leader-epoch truncation (KIP-101) replaces truncate-to-HW | ✅ |
 | D37 | Word report generated from REPORT.md (one source of truth) | ✅ |
+| D38 | Fixes from an independent Linux test run: zombie processes, double-failure test race | 🔁 (bug fixes) |
 
 ---
 
@@ -278,6 +279,15 @@ The same supervisor starts only the listed nodes (`--nodes controller-3,broker-3
 **Decision:** `scripts/report-docx/build.js` converts exactly the Markdown constructs the report uses: headings, lists, tables, figures with numbered captions, block quotes, code and links. It adds a cover page, a table of contents, and a header and page-number footer, on A4 with 1-inch margins. Edit the Markdown, then rebuild.
 **Verification:** the docx skill's XML schema validator passes. A python-docx read-back matches the Markdown (28 headings, 5 tables, 6 figures, 80 list items, no leftover Markdown), and a mammoth → HTML preview was checked visually.
 **Limitation:** Word automation on this machine hangs even for a blank document (Word presumably waits on an interactive first-run or sign-in dialog), so Word's own pagination was not inspected here. The TOC is filled when the file is opened: Word asks once to update fields.
+
+## D38 🔁: Fixes from an independent Linux test run
+A second team member ran the full suite on Linux: 45/46 passed after one local fix. Both findings were real:
+
+1. **Zombie processes (Linux only).** On POSIX, `os.kill(pid, 0)` succeeds for a *zombie* (dead but not yet reaped by its parent). When the process that started the nodes also kills them (pytest, the gateway's Chaos tab), killed nodes stayed zombies. `LocalProcessChaos` then believed they were alive and never restarted them, so 10 of 11 integration tests failed on Linux. Windows has no zombies, which is why development there never showed it. Fix: `_pid_alive` reaps its own exited children (`waitpid(WNOHANG)`) and treats `/proc/<pid>/stat` state `Z` as dead.
+2. **Double-failure test race.** The test produced a fixed 3000 records at 1000/s (~3 s), but the leader is killed only after the follower restarts and rejoins (~5–7 s). The load had therefore ended *before* the second failure, so writes did not span it. The check for a new leader also ran right after the kill, before the 3 s detection timeout, and passed or failed depending on timing. Fix: the load runs until a new leader is elected (waited for explicitly, up to 30 s) and has accepted writes for 1.5 s more. `records` is now only an upper bound. No data was lost in the failing run (3000/3000); only the test was wrong.
+
+Also: plotting in `bench/benchmark.py` is skipped with a message when matplotlib is missing, instead of crashing after the measurements were already saved.
+**Verified:** 11/11 integration tests and 3/3 double-failure reruns on Windows. Linux confirmation is still pending.
 
 ---
 

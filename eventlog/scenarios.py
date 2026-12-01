@@ -310,11 +310,15 @@ async def leader_failure(bootstrap: list[str], brokers: dict[int, str], chaos: C
 
 # ============================================================================ scenario 4 (Phase 2)
 async def double_failure(bootstrap: list[str], brokers: dict[int, str], chaos: ChaosController,
-                         topic: str | None = None, records: int = 6000, rate: float = 1500.0,
+                         topic: str | None = None, records: int = 1_000_000, rate: float = 1500.0,
                          partition: int = 0) -> ScenarioReport:
     """KIP-101 scenario on the real cluster: a follower restarts under load and, as soon as it
     has rejoined, the leader is killed. The restarted follower must not have truncated
-    committed records (leader-epoch truncation), so the election cannot lose them."""
+    committed records (leader-epoch truncation), so the election cannot lose them.
+
+    The load runs until the new leader has been elected and has accepted writes for a while
+    (``records`` is only an upper bound), so writes always span both failures, however long
+    the restart takes on a given machine."""
     rep = ScenarioReport("double-failure")
     topic = topic or f"demo-double-{int(time.time())}"
     admin = AdminClient(bootstrap)
@@ -328,7 +332,8 @@ async def double_failure(bootstrap: list[str], brokers: dict[int, str], chaos: C
         rep.step(f"{tp}: leader broker {leader}, restarting follower broker {follower}")
         producer = Producer(bootstrap, ProducerConfig(request_timeout_ms=3000))
         await producer.start()
-        load = asyncio.create_task(_producer_load(producer, topic, verifier, records, 12, rate))
+        stop = asyncio.Event()
+        load = asyncio.create_task(_producer_load(producer, topic, verifier, records, 12, rate, stop=stop))
         await asyncio.sleep(1.5)
         await asyncio.to_thread(chaos.kill, f"broker-{follower}")
         rep.step(f"KILLED follower broker-{follower}; writes continue on the other two replicas")
@@ -342,16 +347,27 @@ async def double_failure(bootstrap: list[str], brokers: dict[int, str], chaos: C
         st = await _wait_for(rejoined, 20, 0.05)
         rep.step(f"broker-{follower} restarted and rejoined as follower "
                  f"(LEO {st['log_end_offset'] if st else '?'}, local HW {st['high_watermark'] if st else '?'})")
+        if load.done():
+            rep.step("note: the load finished before the second failure (records cap too small)")
         await asyncio.to_thread(chaos.kill, f"broker-{leader}")
+        t_kill = time.monotonic()
         rep.step(f"KILLED leader broker-{leader} immediately after: second failure")
+
+        async def new_leader():
+            await admin.metadata.refresh(min_interval=0)
+            p = admin.metadata.partitions[tp]
+            return p if p.status == "ONLINE" and p.leader != leader else None
+        new = await _wait_for(new_leader, 30, 0.1)      # detection (3 s) + election
+        if new is not None:
+            rep.step(f"{tp} now led by broker {new.leader} at epoch {new.leader_epoch} "
+                     f"({(time.monotonic() - t_kill) * 1000:.0f} ms after the kill)")
+        rep.check("partition recovered with a new leader", new is not None,
+                  f"leader {leader} -> {new.leader if new else 'none within 30 s'}")
+        await asyncio.sleep(1.5)                         # keep writing to the new leader
+        stop.set()
         await load
         rep.metrics["producer_retries"] = producer.stats["retries"]
         await producer.close()
-        await admin.metadata.refresh(min_interval=0)
-        new = admin.metadata.partitions[tp]
-        rep.step(f"{tp} now led by broker {new.leader} at epoch {new.leader_epoch}")
-        rep.check("partition recovered with a new leader", new.status == "ONLINE" and new.leader != leader,
-                  f"leader {leader} -> {new.leader}")
         await asyncio.to_thread(chaos.start, f"broker-{leader}")
         data = await read_topic(admin, topic)
         verifier.verify(rep, data)

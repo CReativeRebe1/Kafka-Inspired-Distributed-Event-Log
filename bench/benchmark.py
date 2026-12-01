@@ -104,7 +104,12 @@ async def run_recovery(args) -> None:
 
 
 def plot(_args) -> None:
-    import matplotlib
+    try:
+        import matplotlib
+    except ImportError:
+        print("matplotlib not installed: results are saved in bench/results/*.json; "
+              "install it (pip install matplotlib) and run `python bench/benchmark.py plot`")
+        return
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     FIGURES.mkdir(parents=True, exist_ok=True)
